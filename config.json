@@ -5,11 +5,16 @@
 		"output": "output"
 	},
 	"filenames": {
-		"final_json": "final.json", "source_txt": "source.txt",
-		"definitions_json": "definitions.json", "custom_definitions_json": "custom_definitions.json",
-		"corrections_txt": "corrections.txt", "typos_txt": "typos.txt",
-		"extracted_msgs_txt": "messages.txt"
+		"final_json": "final.json",
+		"source_txt": "source.txt",
+		"definitions_json": "definitions.json",
+		"custom_definitions_json": "custom_definitions.json",
+		"corrections_txt": "corrections.txt",
+		"typos_txt": "typos.txt",
+		"extracted_msgs_txt": "messages.txt",
+		"custom_history_json": "history.json"
 	},
+	"message_source": "custom_history",
 	"typos_case_handling": "insensitive",
 	"definition_fetch_delay": 650,
 	"definition_hiccup_delay": 2000,

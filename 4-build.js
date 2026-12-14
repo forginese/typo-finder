@@ -7,11 +7,16 @@ const config_path = path.join(process.cwd(), "config.json");
 let config = {
 	folders: {src: "src", base: "base", output: "output"},
 	filenames: {
-		final_json: "final.json", source_txt: "source.txt",
-		definitions_json: "definitions.json", custom_definitions_json: "custom_definitions.json",
-		corrections_txt: "corrections.txt", typos_txt: "typos.txt",
-		extracted_msgs_txt: "messages.txt"
+		final_json: "final.json",
+		source_txt: "source.txt",
+		definitions_json: "definitions.json",
+		custom_definitions_json: "custom_definitions.json",
+		corrections_txt: "corrections.txt",
+		typos_txt: "typos.txt",
+		extracted_msgs_txt: "messages.txt",
+		custom_history_json: "history.json"
 	},
+	message_source: "custom_history", // options: default = "custom_history", ["discrub", "custom_history"]
 	typos_case_handling: "insensitive", // options: default = "insensitive", ["insensitive", "sensitive", "lowercase", "uppercase"]
 	definition_fetch_delay: 650,
 	definition_hiccup_delay: 2000,
@@ -31,8 +36,8 @@ let config = {
 	"5_dry_run": false
 }
 if (fs.existsSync(config_path)) config = {...config, ...JSON.parse(fs.readFileSync(config_path, "utf8"))};
-const valid_case_handling = ["sensitive", "insensitive", "lowercase", "uppercase"];
-config.typos_case_handling = valid_case_handling.includes(config.typos_case_handling) ? config.typos_case_handling : "insensitive";
+config.message_source = config.message_source === "custom_history" ? config.message_source : "discrub";
+config.typos_case_handling = ["sensitive", "insensitive", "lowercase", "uppercase"].includes(config.typos_case_handling) ? config.typos_case_handling : "insensitive";
 config.definition_source = config.definition_source === "datamuse" ? config.definition_source : "wiktionary";
 config.dry_run = config["4_dry_run"] === true;
 
@@ -107,7 +112,7 @@ const typo_regex = new RegExp(`(?<!\\w)(${escaped_typos.join("|")})(?!\\w)`, con
 // for pagination
 function generate_slug(string) {
   return escape_regex(string).trim().replace(".", "-dot").replace("!", "-exclamation").replace("?", "-question")
-    .replace(new RegExp("[^a-zA-Z0-9-]", "g"), "").replace(new RegExp("-+", "g"), "-").replace(new RegExp("^-|-$", "g"), "");
+	.replace(new RegExp("[^a-zA-Z0-9-]", "g"), "").replace(new RegExp("-+", "g"), "-").replace(new RegExp("^-|-$", "g"), "");
 }
 
 const typos_finalmap = new Map();
@@ -127,37 +132,51 @@ typos.forEach(({key, word}) => {
 	});
 });
 
-const message_files = fs.readdirSync(src_path).filter(file => file.endsWith(".json") && file !== "package.json");
+let all_messages = [];
+if (config.message_source === "custom_history") {
+	const history_path = path.join(src_path, config.filenames.custom_history_json);
+	if (!fs.existsSync(history_path)) {console.log(`could not find ${history_path}!`); process.exit(1);}
+
+	const history = JSON.parse(fs.readFileSync(history_path, "utf8"));
+	if (!history || typeof history !== "object" || Array.isArray(history)) {console.log(`invalid custom history format! expected an object keyed by msg_id.`); process.exit(1);}
+
+	all_messages = Object.entries(history).map(([key, msg]) => ({...msg, msg_id: msg?.msg_id || key}));
+} else {
+	const message_files = fs.readdirSync(src_path).filter(file => file.endsWith(".json") && file !== config.filenames.custom_history_json);
+
+	message_files.forEach(file => {
+		const file_path = path.join(src_path, file);
+		const data = JSON.parse(fs.readFileSync(file_path, "utf8"));
+		const messages = Array.isArray(data) ? data : [];
+		all_messages.push(...messages);
+	});
+}
+
 const messages = {};
 const foundMessagesForText = []; // used for the .txt report
 
-message_files.forEach(file => {
-	const file_path = path.join(src_path, file); const data = JSON.parse(fs.readFileSync(file_path, "utf8"));
-	const messagesArray = Array.isArray(data) ? data : (data.messages || []);
+all_messages.forEach(msg => {
+	if (msg.content) {
+		const matches = [...msg.content.matchAll(typo_regex)];
+		
+		if (matches.length > 0) {
+			const matched = [...new Set(matches.map(match => match[0]))];
+			const matched_keys = [...new Set(matches.map(match => normalize_typo_key(match[0])))];
 
-	messagesArray.forEach(msg => {
-		if (msg.content) {
-			const matches = [...msg.content.matchAll(typo_regex)];
-			
-			if (matches.length > 0) {
-				const matched = [...new Set(matches.map(match => match[0]))];
-				const matched_keys = [...new Set(matches.map(match => normalize_typo_key(match[0])))];
+			const msg_id = msg.msg_id || (msg.id ? `msg_${msg.id}` : `msg_unknown_${Math.floor(Math.random()*10000)}`);
+			const timestamp = msg.timestamp || null;
 
-				const msg_id = msg.id ? `msg_${msg.id}` : `msg_unknown_${Math.floor(Math.random()*10000)}`;
-				const timestamp = msg.timestamp || null;
-
-				if (!messages[msg_id]) {
-					messages[msg_id] = {msg_id, timestamp, content: msg.content};
-					foundMessagesForText.push({msg_id, timestamp, typos: matched, content: msg.content});
-				}
-
-				matched_keys.forEach(key => {
-					const typo_entry = typos_finalmap.get(key);
-					if (typo_entry) typo_entry.details.occurrences.push({msg_id, timestamp});
-				});
+			if (!messages[msg_id]) {
+				messages[msg_id] = {msg_id, timestamp, content: msg.content};
+				foundMessagesForText.push({msg_id, timestamp, typos: matched, content: msg.content});
 			}
+
+			matched_keys.forEach(key => {
+				const typo_entry = typos_finalmap.get(key);
+				if (typo_entry) typo_entry.details.occurrences.push({msg_id, timestamp});
+			});
 		}
-	});
+	}
 });
 
 const corrections_map = new Map();
