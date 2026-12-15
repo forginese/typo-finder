@@ -1,5 +1,5 @@
 {
-	"name": "forginese_typo-finder",
+	"name": "forginese-typo-finder",
 	"version": "1.0.0",
 	"description": "extract messsages to find typos, review typos to add corrections, build the json and fetch definitions",
 	"scripts": {
@@ -32,7 +32,7 @@
 
 		"all": "node 1-extract.js && node 2-cspell.js && node 3-review.js && node 4-build.js && node 5-definitions.js"
 	},
-	"author": "xondisw",
+	"author": "xonnet (https://github.com/xonn3t)",
 	"license": "MIT",
 	"type": "module",
 	"dependencies": {
