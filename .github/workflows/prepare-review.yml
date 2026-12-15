@@ -1,0 +1,118 @@
+name: Prepare for Typo Review
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [prepare-review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typo-review-preparation
+  cancel-in-progress: false
+
+jobs:
+  prepare-review:
+    runs-on: ubuntu-latest
+
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.1.0
+
+      - name: Setup Node.js environment
+        uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create directories
+        run: |
+          mkdir -p src base output
+
+      - name: Download persistent files from R2
+        shell: bash
+        run: |
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          BUCKET="s3://${R2_BUCKET_NAME}"
+
+          # get history.json
+          aws s3 cp \
+            "$BUCKET/messages/history.json" \
+            src/history.json \
+            --endpoint-url "$ENDPOINT"
+
+          # for downloading optional persistent objects/files
+          download_optional() {
+            KEY="$1"
+            DESTINATION="$2"
+
+            if aws s3api head-object \
+              --bucket "$R2_BUCKET_NAME" \
+              --key "$KEY" \
+              --endpoint-url "$ENDPOINT" \
+              >/dev/null 2>&1; then
+
+              aws s3 cp "$BUCKET/$KEY" "$DESTINATION" \
+                --endpoint-url "$ENDPOINT"
+            else
+              echo "no existing R2 object: $KEY"
+            fi
+          }
+
+          download_optional \
+            "typo-finder/base/corrections.txt" \
+            "base/corrections.txt"
+
+          download_optional \
+            "typo-finder/base/custom_definitions.json" \
+            "base/custom_definitions.json"
+
+          download_optional \
+            "typo-finder/dictionaries/excluded-words.txt" \
+            "dictionaries/excluded-words.txt"
+
+          # create these persistent files if not created yet
+          touch base/corrections.txt
+          touch dictionaries/excluded-words.txt
+
+          if [ ! -f base/custom_definitions.json ]; then
+            echo "{}" > base/custom_definitions.json
+          fi
+
+      - name: 1-extract.js messages && 2-cspell.js to find typos
+        run: npm run 1-2
+
+      - name: Save persistent files to R2
+        shell: bash
+        run: |
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          BUCKET="s3://${R2_BUCKET_NAME}"
+
+          aws s3 cp base/corrections.txt \
+            "$BUCKET/typo-finder/base/corrections.txt" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp base/custom_definitions.json \
+            "$BUCKET/typo-finder/base/custom_definitions.json" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp dictionaries/excluded-words.txt \
+            "$BUCKET/typo-finder/dictionaries/excluded-words.txt" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp base/typos.txt \
+            "$BUCKET/typo-finder/pipeline/typos.txt" \
+            --endpoint-url "$ENDPOINT"
